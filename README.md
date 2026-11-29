@@ -98,7 +98,13 @@ These files are never overwritten once created. Edit them freely.
 }
 ```
 
-Each entry in `Files` is an absolute path to a bookmark content file. Missing files are silently skipped, so you can safely reference files you haven't created yet.
+Each entry in `Files` is a path to a bookmark content file. It can be absolute, as above, or relative: a relative path is resolved against the folder that contains the root config file, so a root config and its content files can sit together in one synced repository and work on every machine, whatever folder the repository is cloned into. Forward slashes and backslashes both work, and so does `..`:
+
+```json
+{ "Name": "Work", "Files": [".bookmarker.work.json", "../notes/.bookmarks.x.json"] }
+```
+
+Missing files are silently skipped, relative or not, so you can safely reference files you haven't created yet.
 
 **Each content file** maps to one collapsible section inside a tab:
 

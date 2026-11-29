@@ -56,7 +56,7 @@ The core insight here is that **a bookmark file is just a data file**. There's n
 
 ### 4. Two-level config: root file references content files
 
-**Decision**: `~/.bookmarker.json` only defines tabs and lists absolute paths to content files. Content (the actual bookmarks) lives in separate files.  
+**Decision**: `~/.bookmarker.json` only defines tabs and lists paths to content files (absolute, or relative to the root config's folder). Content (the actual bookmarks) lives in separate files.  
 **Alternative**: A single monolithic config file with all bookmarks.  
 **Why**: The separation allows individual projects to own their bookmark files. A `myproject/.bookmarker.myproject.json` file can live in that repo, be referenced from the root config, and be removed from the tab list when you stop working on that project. It also means you can share a team bookmark file via a shared drive or git submodule without merging it into your personal config.
 

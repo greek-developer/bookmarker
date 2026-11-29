@@ -13,7 +13,8 @@ Browser GET /
        └─ BuildHtml()
             ├─ Read template.html from disk
             ├─ Read ~/.bookmarker.json  → BookmarkerOptions
-            ├─ For each tab, read each content file → BookmarksFileContent[]
+            ├─ For each tab, resolve each Files entry against the root config's folder
+            │    (ContentFilePaths), skip the missing ones, read the rest → BookmarksFileContent[]
             ├─ Render() — build HTML string via StringBuilder
             │    └─ Replace {{content}}, {{footer}}, {{timestamp}} in template
             └─ Cache and return HTML
@@ -27,6 +28,7 @@ Browser GET /
 src\Bookmarker\
   Program.cs              # startup, GET /, POST /refresh, /api/diagnostics/version, Render()
   Defaults.cs             # EnsureUserConfig() — first-run file creation
+  ContentFilePaths.cs     # resolves a tab's Files entries against the root config's folder
   ProductionVersion.cs    # reads ProductionVersion.json emitted at build time
   template.html           # HTML shell; {{content}}, {{footer}}, {{timestamp}}, {{version}}
   Models\
@@ -36,6 +38,7 @@ src\Bookmarker\
 tests\Bookmarker.UnitTests\
   BookmarkJsonConverterTests.cs
   BookmarkerOptionsTests.cs
+  ContentFilePathsTests.cs
 docs\
   ARCHITECTURE.md         # this file
   project-brief.md        # editorial brief for blog post / video
@@ -53,7 +56,7 @@ README.md
 BookmarkerOptions
   Tabs: BookmarkerTabsOptions[]
     Name: string
-    Files: string[]           ← absolute paths to content files
+    Files: string[]           ← paths to content files: absolute, or relative to the root config's folder
 
 BookmarksFileContent          ← one file = one collapsible section
   Name: string

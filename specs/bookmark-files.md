@@ -75,6 +75,8 @@ the whole group. The column count is set by the widest row in the group.
 
 ## Ownership
 
-A content file is a normal file on disk with an absolute path, which is the point: a project
-repository can carry `.bookmarker.<project>.json` next to its code, tracked in git, shared with the
-team. Adding the project means adding one path to a tab; dropping it means removing that path.
+A content file is a normal file on disk, named in a tab by an absolute path or by a path relative
+to the root config (see [configuration](configuration.md#relative-paths)), which is the point: a
+project repository can carry `.bookmarker.<project>.json` next to its code, tracked in git, shared
+with the team. Adding the project means adding one path to a tab; dropping it means removing that
+path.

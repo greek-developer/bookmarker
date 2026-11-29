@@ -79,6 +79,7 @@ Where each concern lives:
 |---|---|
 | Request handling, rendering logic | `src\Bookmarker\Program.cs` |
 | First-run default file content | `src\Bookmarker\Defaults.cs` |
+| Resolving a tab's `Files` entries | `src\Bookmarker\ContentFilePaths.cs` |
 | Page HTML structure and styles | `src\Bookmarker\template.html` |
 | Data models and JSON converters | `src\Bookmarker\Models\Bookmark.cs` |
 | Root config model | `src\Bookmarker\Models\BookmarkerOptions.cs` |
@@ -102,7 +103,7 @@ a property is a breaking change for existing user configs.
 
 | Project | Covers |
 |---|---|
-| `tests/Bookmarker.UnitTests` | Pure logic — the dual-format JSON converters and config deserialization |
+| `tests/Bookmarker.UnitTests` | Pure logic — the dual-format JSON converters, config deserialization and `Files` path resolution |
 
 There are no integration or E2E layers. The app is a single-user local tool with no I/O worth
 mocking beyond file reads.
@@ -124,6 +125,15 @@ mocking beyond file reads.
   not inherited in System.Text.Json; each subclass must carry it explicitly.
 
 ## Decisions
+
+### 2026-11-29
+
+- A tab's `Files` entries may be relative. A relative entry resolves against the directory of the
+  root config file actually loaded (the file `BookmarkerConfigPath` points to, or the default) —
+  never the working directory or the install folder — on every render. Absolute entries are used
+  as written, both separators and `..` work, and missing files stay silently skipped.
+- Where a content file's path is shown (the `[parse error]` section), Bookmarker shows the file
+  name of the resolved path, not the configured string. Section titles are the file's own `name`.
 
 ### 2026-08-11
 
@@ -150,8 +160,8 @@ mocking beyond file reads.
 - The default config path is `C:\Program Files\Bookmarker\` rather than `%USERPROFILE%`. A Windows
   Service runs as `SYSTEM` or `LOCAL SERVICE`, whose `%USERPROFILE%` is not the developer's home
   directory, so the config would be invisible. Breaking change made at version 0.5.0.
-- Config is two-level: the root file defines tabs and lists absolute paths to content files;
-  content lives in separate files so a project can own its own bookmark file.
+- Config is two-level: the root file defines tabs and lists paths to content files; content lives
+  in separate files so a project can own its own bookmark file.
 - The HTML lives in `template.html` on disk rather than an embedded string or a Razor view, so the
   UI can change and the cache can be busted without recompiling.
 - The rendered HTML is cached in a module-level `string?`; `null` means stale. No cache keys, no

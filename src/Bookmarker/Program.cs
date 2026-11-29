@@ -73,7 +73,8 @@ string BuildHtml(IHostEnvironment host)
     var pages = bookmarkerOptions?.Tabs.Select(pageOptions =>
     {
         var contents = new List<BookmarksFileContent>();
-        foreach (var file in pageOptions.Files.Where(File.Exists))
+        // Files are resolved here, on every render, against the root config actually loaded.
+        foreach (var file in ContentFilePaths.ResolveExisting(pageOptions.Files, userConfigPath))
         {
             try
             {

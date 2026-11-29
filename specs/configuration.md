@@ -56,12 +56,56 @@ The root config defines the tabs and, for each, the ordered list of content file
 }
 ```
 
-Each entry in `Files` is an absolute path. A tab may list several files; each renders as its own
-section within that tab.
+Each entry in `Files` is a path to a content file, either absolute or relative. A tab may list
+several files; each renders as its own section within that tab.
+
+### Relative paths
+
+An entry that is not rooted is resolved against **the directory that contains the root config file
+that is actually loaded** — the file `BookmarkerConfigPath` points to, or the default location
+when it is not set. It is never resolved against the working directory or the install folder: a
+Windows Service runs as `LocalSystem` with a working directory that means nothing to the user.
+
+```json
+{
+  "Tabs": [
+    { "Name": "Work", "Files": [".bookmarker.work.json", "../notes/.bookmarks.x.json"] }
+  ]
+}
+```
+
+With the root config at `D:\repo\bookmarks\.bookmarker.json`, those two entries resolve to
+`D:\repo\bookmarks\.bookmarker.work.json` and `D:\repo\notes\.bookmarks.x.json`.
+
+- **Absolute paths are used exactly as written.** A config that lists only absolute paths behaves
+  as it always did.
+- **Both separators work.** `sub/file.json` and `sub\file.json` name the same file, on every
+  platform. `.` and `..` segments are honoured.
+- **Resolved on every render.** The paths are worked out each time the root config is parsed, and
+  nothing about them is remembered between renders, so they follow the config if
+  `BookmarkerConfigPath` points somewhere else after a restart.
+- **Why it exists.** When the root config and the content files live together in one synced
+  repository, relative entries let one root config serve every machine, whatever folder the
+  repository is cloned into, and keep working when that folder moves.
+
+`BookmarkerConfigPath` itself should be an absolute path — the config location is the anchor
+everything else is resolved from.
 
 **Missing files are silently skipped.** Referencing a file that does not exist is not an error —
 it lets a user list a file they intend to create, or keep a reference to a project drive that is
-not currently mounted.
+not currently mounted. This holds for relative entries too: a relative path that resolves to a
+file that does not exist is skipped like any other, as is a blank entry.
+
+### Where a file path is shown
+
+Section titles come from each content file's own `name`, not from its path, so a path never
+appears there. The one place a content file's path is shown is the parse-error section, titled
+`[parse error] <filename>: <message>`, where `<filename>` is **the file name of the resolved path**
+— the last segment, without its folder. That is the same text the configured entry ends with, so
+relative entries read exactly as absolute ones always did: short enough for a heading, and enough
+to know which file to open. The configured string is never shown, because a relative entry such as
+`../notes/x.json` says nothing about where the file is until it has been resolved. The root config
+error page and the page footer keep showing the full path of the root config file.
 
 ## Reading tolerance
 
@@ -72,8 +116,8 @@ Config and content files are hand-edited, so parsing is deliberately forgiving:
 
 A file that cannot be parsed at all does not take the page down. A root config that fails to parse
 renders an error page naming the file and the parser message. A content file that fails to parse
-renders in place as a section titled `[parse error] <filename>: <message>`, leaving every other
-section intact.
+renders in place as a section titled `[parse error] <filename>: <message>` (see
+[Where a file path is shown](#where-a-file-path-is-shown)), leaving every other section intact.
 
 ## First run
 
