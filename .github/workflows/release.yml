@@ -11,7 +11,8 @@ permissions:
 jobs:
   release:
     name: Build and Release
-    runs-on: ubuntu-latest
+    # Windows: the app is a net10.0-windows tray app, so its tests can only run here.
+    runs-on: windows-latest
 
     steps:
       - name: Checkout Repository
@@ -38,42 +39,36 @@ jobs:
       - name: Build
         run: dotnet build -c Release --no-restore
 
-      - name: Publish Windows x64
-        run: >
-          dotnet publish src/Bookmarker/Bookmarker.csproj
-          -c Release
-          -r win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -o ./release/win-x64
+      - name: Test
+        run: dotnet test -c Release --no-build
 
-      - name: Publish Linux x64
-        run: >
-          dotnet publish src/Bookmarker/Bookmarker.csproj
-          -c Release
-          -r linux-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -o ./release/linux-x64
-
-      - name: Bundle install scripts (Windows only)
+      # Two builds of the same version, each zipped with the install script:
+      #   self-contained       carries the .NET runtimes (large), needs nothing installed
+      #   framework-dependent  small, needs the .NET 10 Desktop and ASP.NET Core 10 runtimes
+      - name: Publish and Zip
         run: |
-          cp scripts/install-on-program-files.ps1   ./release/win-x64/
+          $version = $env:NBGV_SimpleVersion
+          $variants = @(
+            @{ Name = 'self-contained'; Arguments = @('--self-contained', 'true', '-p:IncludeNativeLibrariesForSelfExtract=true') },
+            @{ Name = 'framework-dependent'; Arguments = @('--self-contained', 'false') }
+          )
 
-      - name: Zip Artifacts
-        run: |
-          cd release
-          zip -r bookmarker-v${NBGV_SimpleVersion}-win-x64.zip   win-x64/
-          zip -r bookmarker-v${NBGV_SimpleVersion}-linux-x64.zip linux-x64/
+          foreach ($variant in $variants) {
+            $folder = "bookmarker-v$version-win-x64-$($variant.Name)"
+
+            dotnet publish src/Bookmarker/Bookmarker.csproj -c Release -r win-x64 -p:PublishSingleFile=true @($variant.Arguments) -o "./release/$folder"
+            if ($LASTEXITCODE -ne 0) { throw "publish failed: $($variant.Name)" }
+
+            Copy-Item scripts/install-on-program-files.ps1 "./release/$folder/"
+            Compress-Archive -Path "./release/$folder" -DestinationPath "./release/$folder.zip"
+          }
 
       - name: Create Git Tag
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag v${NBGV_SimpleVersion}
-          git push origin v${NBGV_SimpleVersion}
+          git tag "v$env:NBGV_SimpleVersion"
+          git push origin "v$env:NBGV_SimpleVersion"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -81,6 +76,11 @@ jobs:
           tag_name: v${{ env.NBGV_SimpleVersion }}
           name: v${{ env.NBGV_SimpleVersion }}
           generate_release_notes: true
+          body: |
+            Windows x64, two builds of the same version. Extract one, then run `install-on-program-files.ps1` from an elevated PowerShell prompt.
+
+            - `bookmarker-v${{ env.NBGV_SimpleVersion }}-win-x64-self-contained.zip` carries the .NET runtimes, so it is large and needs nothing installed.
+            - `bookmarker-v${{ env.NBGV_SimpleVersion }}-win-x64-framework-dependent.zip` is small and needs the .NET 10 Desktop Runtime and the ASP.NET Core 10 Runtime on the machine.
           files: |
-            release/bookmarker-v${{ env.NBGV_SimpleVersion }}-win-x64.zip
-            release/bookmarker-v${{ env.NBGV_SimpleVersion }}-linux-x64.zip
+            release/bookmarker-v${{ env.NBGV_SimpleVersion }}-win-x64-self-contained.zip
+            release/bookmarker-v${{ env.NBGV_SimpleVersion }}-win-x64-framework-dependent.zip
