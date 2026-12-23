@@ -2,7 +2,17 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Configuration.Json;
+
+// No console window: a failed start (port in use, invalid setting) would otherwise leave no trace.
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+{
+    ErrorLog.FilePath ??= ErrorLog.DefaultPath;
+    ErrorLog.Write($"FATAL: {e.ExceptionObject}");
+    Environment.Exit(1); // without it a second instance that failed on "port in use" stays alive
+};
 
 var serializerOptions = new JsonSerializerOptions
 {
@@ -15,9 +25,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Machine-local overrides. This file is never shipped and never committed: an install copies
 // over the top of the existing folder, so appsettings.json is replaced on every update while
-// this one survives. The relative path resolves against the content root — the install
-// directory in both interactive and service mode, since the host falls back to the app's base
-// directory when the working directory is the one the service manager hands out.
+// this one survives. The relative path resolves against the content root — the working
+// directory, which the logon task sets to the install directory.
 //
 // Slotted in behind the last file-based source rather than appended to the end, so it outranks
 // every settings file while environment variables and command-line arguments still outrank it.
@@ -28,7 +37,6 @@ configSources.Insert(
     lastFileSource is null ? configSources.Count : configSources.IndexOf(lastFileSource) + 1,
     new JsonConfigurationSource { Path = "appsettings.local.json", Optional = true });
 
-builder.Host.UseWindowsService();
 var app = builder.Build();
 
 var userConfigPath = app.Configuration["BookmarkerConfigPath"] is { Length: > 0 } configured
@@ -67,6 +75,7 @@ string BuildHtml(IHostEnvironment host)
     }
     catch (Exception ex)
     {
+        ErrorLog.Write($"ERROR: failed to parse config file {userConfigPath}: {ex.Message}");
         return ErrorPage($"Failed to parse config file: {userConfigPath}", ex.Message);
     }
 
@@ -116,6 +125,21 @@ app.MapGet("/refresh", () => { cachedHtml = null; return Results.Redirect("/"); 
 app.MapGet("/api/diagnostics/version", () => productionVersion.RawJson is { Length: > 0 } raw
     ? Results.Content(raw, "application/json")
     : Results.Json(productionVersion, versionJsonOptions));
+
+// The same icon as the tray and the exe.
+app.MapGet("/favicon.ico", () => Results.Stream(TrayIcon.OpenIconFile(), "image/x-icon"));
+
+// The icon opens the address the server really bound, so a port override is followed. A host with
+// no address (the in-memory test server) gets neither an icon nor an error log file.
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses;
+    if (TrayIcon.HomePageUrl(addresses) is { } homePage)
+    {
+        ErrorLog.FilePath = ErrorLog.DefaultPath;
+        TrayIcon.Start(homePage, app.Lifetime.StopApplication, app.Lifetime.ApplicationStopping);
+    }
+});
 
 app.Run();
 

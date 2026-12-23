@@ -16,26 +16,48 @@ No database, no account, no sync, no browser extension.
 - [UI Design Brief](docs/ui/design-prompt.md) — the brief the interface was designed from
 - [BRIEF.md](BRIEF.md) — building and running it yourself
 
-## Install as a Windows Service
+## Install
 
-Download the latest `bookmarker-vX.X.X-win-x64.zip` from [Releases](https://github.com/greek-developer/bookmarker/releases), extract it, then run from an elevated PowerShell prompt:
+Windows only. Download the latest zip from [Releases](https://github.com/greek-developer/bookmarker/releases), extract it, then run from an elevated PowerShell prompt. Each release has two builds of the same version:
+
+| Zip | Size | Needs |
+|---|---|---|
+| `bookmarker-vX.X.X-win-x64-self-contained.zip` | about 60 MB | Nothing: it carries the .NET runtimes |
+| `bookmarker-vX.X.X-win-x64-framework-dependent.zip` | about 0.1 MB | The .NET 10 **Desktop** Runtime and the ASP.NET Core 10 Runtime |
+
 
 ```powershell
 .\install-on-program-files.ps1
 ```
 
-This copies the files to `C:\Program Files\Bookmarker\` and registers a Windows Service set to start automatically.
+This copies the files to `C:\Program Files\Bookmarker\`, registers a Task Scheduler task that starts Bookmarker at every logon of your user, and starts it now. Run it again to update. A Bookmarker Windows Service from an earlier version is stopped and removed.
 
-To remove the service:
+To remove it (the files and your bookmark config stay in place):
 
 ```powershell
-sc.exe stop Bookmarker
-sc.exe delete Bookmarker
+.\install-on-program-files.ps1 -Uninstall
 ```
+
+## Opening and stopping
+
+Bookmarker has no window and no console. Look for its bookmark icon in the notification area (it may be under the ^ arrow):
+
+- **Double-click**, or right-click and **Open UI**, opens the page in your default browser.
+- Right-click and **Exit** stops Bookmarker. Ctrl+C does nothing, because there is no console.
+
+It starts again at your next logon, and runs only while you are logged on (it is not a Windows Service: a service cannot show a tray icon).
+
+## Where errors are logged
+
+`%LOCALAPPDATA%\Bookmarker\errors.log`. A start that fails, for instance because the port is already in use, leaves a `FATAL` entry there and nothing on screen. At 1 MB the file is moved to `errors.log.old`.
+
+## Runtime
+
+See the table under Install: the self-contained zip needs nothing installed, the framework-dependent zip needs the .NET 10 **Desktop** Runtime and the ASP.NET Core 10 Runtime (`scripts\install-dev-pc.ps1` also makes a framework-dependent build).
 
 ## Changing the port
 
-Edit `appsettings.json` before installing the service:
+Edit `appsettings.json` before installing:
 
 ```json
 {
@@ -43,11 +65,11 @@ Edit `appsettings.json` before installing the service:
 }
 ```
 
-Change `5069` to any free port. The `*` binds to all interfaces, which is required when running as a Windows Service. If the service is already running, stop it, edit the file, and start it again.
+Change `5069` to any free port. The `*` binds to all interfaces, so other machines can reach the page too. The tray icon always opens `localhost` on the port in use. If Bookmarker is already running, choose Exit from the tray menu, edit the file, and start it again (run the task, or log on again).
 
 ## Configuring the config file path
 
-By default Bookmarker looks for `.bookmarker.json` at `C:\Program Files\Bookmarker\.bookmarker.json`. This works correctly whether the app runs interactively or as a Windows Service, since the path does not depend on which user account the process runs under.
+By default Bookmarker looks for `.bookmarker.json` at `C:\Program Files\Bookmarker\.bookmarker.json`. The path does not depend on which user account runs the process or on the folder it is started from.
 
 To store the config somewhere else — a dotfiles repository, say, or a folder you can edit without administrator rights — create `appsettings.local.json` next to `Bookmarker.exe` and set the path there:
 
@@ -57,7 +79,7 @@ To store the config somewhere else — a dotfiles repository, say, or a folder y
 }
 ```
 
-`appsettings.local.json` is optional, is loaded after `appsettings.json`, and wins where the two disagree. Unlike `appsettings.json` it is not part of the app, so **reinstalling or upgrading leaves it untouched** — settings you want to keep across updates belong here. Restart the service after changing it.
+`appsettings.local.json` is optional, is loaded after `appsettings.json`, and wins where the two disagree. Unlike `appsettings.json` it is not part of the app, so **reinstalling or upgrading leaves it untouched** — settings you want to keep across updates belong here. Restart Bookmarker (Exit from the tray menu, then start it again) after changing it.
 
 The same key still works in `appsettings.json` itself, but an update overwrites that file.
 

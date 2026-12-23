@@ -4,7 +4,7 @@ How a running Bookmarker reports which build it is.
 
 ## Why
 
-Bookmarker is installed as a Windows Service and then largely forgotten. The question that
+Bookmarker is installed once, starts at logon and is then largely forgotten. The question that
 actually gets asked is "is the machine running the build I think it is?" — so the running app
 carries its own identity rather than relying on the installer's memory.
 

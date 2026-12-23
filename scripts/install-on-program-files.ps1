@@ -1,45 +1,81 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Copies Bookmarker to C:\Program Files\Bookmarker and installs it as a Windows Service.
-    When the service already exists it is stopped, files are updated, and the service
-    is restarted without removing or re-registering it.
+    Copies Bookmarker to C:\Program Files\Bookmarker and starts it at every logon of the current user,
+    through a Task Scheduler task. Safe to run again to update: the running instance is stopped,
+    the files are copied over, the task is registered again and started.
     Run this from the folder where you extracted the release zip.
-#>
 
-$ServiceName    = "Bookmarker"
-$DisplayName    = "Bookmarker - Start Page"
-$Description    = "Self-hosted bookmark dashboard."
-$InstallDir     = "C:\Program Files\Bookmarker"
-$ExePath        = Join-Path $InstallDir "Bookmarker.exe"
+    Bookmarker is a tray app, so it needs the user's desktop and cannot be a Windows Service (a
+    service runs in session 0, where no tray icon can be shown). A Bookmarker service left from an
+    earlier version is stopped and removed.
+.PARAMETER SourceDir
+    The folder to copy from. Defaults to the folder this script is in.
+.PARAMETER Uninstall
+    Stops Bookmarker and removes the logon task and any old service. The files and the bookmark
+    config in C:\Program Files\Bookmarker are left alone.
+#>
+param(
+    [string] $SourceDir = $PSScriptRoot,
+    [switch] $Uninstall
+)
+
+$Name        = "Bookmarker"
+$InstallDir  = "C:\Program Files\Bookmarker"
+$ExePath     = Join-Path $InstallDir "Bookmarker.exe"
+$User        = "$env:USERDOMAIN\$env:USERNAME"
 
 # Read port from appsettings.json in the source folder
-$AppSettings    = Join-Path $PSScriptRoot "appsettings.json"
-$Port           = 5069
+$AppSettings = Join-Path $SourceDir "appsettings.json"
+$Port        = 5069
 if (Test-Path $AppSettings) {
     $urls = (Get-Content $AppSettings | ConvertFrom-Json).Urls
     if ($urls -match ':(\d+)') { $Port = $Matches[1] }
+}
+
+function Stop-Bookmarker {
+    Stop-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+    # Not by name alone: only the copy installed here.
+    Get-Process -Name $Name -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $ExePath } |
+        ForEach-Object { $_.Kill(); $_.WaitForExit(10000) | Out-Null }
+}
+
+function Remove-OldService {
+    $service = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if (-not $service) { return $false }
+
+    if ($service.Status -ne "Stopped") {
+        Stop-Service -Name $Name -Force
+        $service.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(15))
+    }
+    sc.exe delete $Name | Out-Null
+    return $true
 }
 
 Write-Host ""
 Write-Host "=== Bookmarker Installer ===" -ForegroundColor Cyan
 Write-Host ""
 
-# ── Step 1: Stop service if running ─────────────────────────────────────────
-$existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-$isUpdate = $null -ne $existing
+if ($Uninstall) {
+    Stop-Bookmarker
+    $removedService = Remove-OldService
+    $task = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+    if ($task) { Unregister-ScheduledTask -TaskName $Name -Confirm:$false }
 
-if ($existing) {
-    if ($existing.Status -eq "Running") {
-        Write-Host "[1/4] Stopping service '$ServiceName'..." -ForegroundColor Yellow
-        Stop-Service -Name $ServiceName -Force
-        Start-Sleep -Seconds 2
-        Write-Host "      Service stopped." -ForegroundColor Green
-    } else {
-        Write-Host "[1/4] Service '$ServiceName' exists but is not running — skipping stop." -ForegroundColor Gray
-    }
+    Write-Host "Stopped Bookmarker. Logon task removed: $([bool] $task). Old service removed: $removedService."
+    Write-Host "The files in '$InstallDir' were left in place."
+    Write-Host ""
+    return
+}
+
+# ── Step 1: Stop the running instance, remove the old service ───────────────
+Write-Host "[1/4] Stopping Bookmarker..." -ForegroundColor Yellow
+Stop-Bookmarker
+if (Remove-OldService) {
+    Write-Host "      Removed the old Windows Service '$Name' (Bookmarker now runs in your session, with a tray icon)." -ForegroundColor Green
 } else {
-    Write-Host "[1/4] No existing service found — fresh install." -ForegroundColor Gray
+    Write-Host "      No old service found." -ForegroundColor Gray
 }
 
 # ── Step 2: Copy files to Program Files ─────────────────────────────────────
@@ -48,66 +84,74 @@ Write-Host "[2/4] Copying files to '$InstallDir'..."
 
 if (-not (Test-Path $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    Write-Host "      Created directory: $InstallDir" -ForegroundColor Green
+    # Bookmarker runs as you, not as an administrator or SYSTEM, and creates its default bookmark
+    # files here on first run.
+    icacls $InstallDir /grant "${User}:(OI)(CI)M" | Out-Null
+    Write-Host "      Created directory: $InstallDir (you can write to it)" -ForegroundColor Green
 } else {
     Write-Host "      Directory already exists: $InstallDir"
 }
 
-$files = Get-ChildItem -Path $PSScriptRoot -File
-foreach ($file in $files) {
+foreach ($file in Get-ChildItem -Path $SourceDir -File) {
     Copy-Item -Path $file.FullName -Destination $InstallDir -Force
     Write-Host "      Copied: $($file.Name)"
 }
 
+if (-not (Test-Path $ExePath)) {
+    Write-Error "Bookmarker.exe not found at: $ExePath"
+    exit 1
+}
 Write-Host "      All files copied." -ForegroundColor Green
 
-# ── Step 3: Register service (fresh install only) ────────────────────────────
+# ── Step 3: Register the logon task ──────────────────────────────────────────
+# The task starts the exe directly: no wrapper, no console. It runs in the user's interactive
+# session, which is what a tray icon needs, and only while that user is logged on.
 Write-Host ""
-if ($isUpdate) {
-    Write-Host "[3/4] Skipping registration — existing service will be reused." -ForegroundColor Gray
-} else {
-    Write-Host "[3/4] Registering service '$DisplayName'..."
+Write-Host "[3/4] Registering the logon task '$Name' for $User..."
 
-    if (-not (Test-Path $ExePath)) {
-        Write-Error "Bookmarker.exe not found at: $ExePath"
-        exit 1
+Register-ScheduledTask -TaskName $Name -Force `
+    -Description "Bookmarker - self-hosted start page, with a tray icon." `
+    -Action (New-ScheduledTaskAction -Execute $ExePath -WorkingDirectory $InstallDir) `
+    -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $User) `
+    -Principal (New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited) `
+    -Settings (New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -StartWhenAvailable -MultipleInstances IgnoreNew) | Out-Null
+
+Write-Host "      Task registered. It starts at every logon of $User." -ForegroundColor Green
+
+# ── Step 4: Start it now ─────────────────────────────────────────────────────
+Write-Host ""
+Write-Host "[4/4] Starting Bookmarker..."
+Start-ScheduledTask -TaskName $Name
+
+$healthy = $false
+foreach ($attempt in 1..10) {
+    Start-Sleep -Seconds 1
+    try {
+        $healthy = (Invoke-WebRequest "http://localhost:$Port/" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200
+    } catch {
+        $healthy = $false
     }
-
-    New-Service `
-        -Name           $ServiceName `
-        -BinaryPathName $ExePath `
-        -DisplayName    $DisplayName `
-        -Description    $Description `
-        -StartupType    Automatic
-
-    Write-Host "      Service registered. Startup type: Automatic." -ForegroundColor Green
+    if ($healthy) { break }
 }
 
-# ── Step 4: Start service ────────────────────────────────────────────────────
-Write-Host ""
-Write-Host "[4/4] Starting service..."
-Start-Service -Name $ServiceName
-Start-Sleep -Seconds 2
-
-$svc = Get-Service -Name $ServiceName
-if ($svc.Status -eq "Running") {
-    Write-Host "      Service is running." -ForegroundColor Green
+if ($healthy) {
+    Write-Host "      Bookmarker is running." -ForegroundColor Green
 } else {
-    Write-Warning "Service did not start. Status: $($svc.Status)"
-    Write-Host "      Check the Windows Event Log for details."
+    Write-Warning "Bookmarker did not answer on port $Port."
+    Write-Host "      Check $env:LOCALAPPDATA\Bookmarker\errors.log for the reason."
     exit 1
 }
 
 # ── Summary ──────────────────────────────────────────────────────────────────
-$action = if ($isUpdate) { "Updated" } else { "Installed" }
 Write-Host ""
 Write-Host "=== Done ===" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "  $action to    : $InstallDir"
-Write-Host "  Service name  : $ServiceName"
-Write-Host "  Startup type  : Automatic (starts with Windows)"
-Write-Host "  URL           : http://localhost:$Port"
+Write-Host "  Installed to : $InstallDir"
+Write-Host "  Logon task   : $Name (starts at logon of $User)"
+Write-Host "  URL          : http://localhost:$Port"
 Write-Host ""
-Write-Host "Open http://localhost:$Port in your browser."
-Write-Host "To uninstall, run: install-service.ps1 -Uninstall"
+Write-Host "Use the tray icon (it may be under the ^ arrow) to open the page or to exit."
+Write-Host "To uninstall, run: install-on-program-files.ps1 -Uninstall"
 Write-Host ""

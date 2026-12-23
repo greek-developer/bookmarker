@@ -13,10 +13,8 @@ order:
 3. The `BookmarkerConfigPath` setting in `appsettings.json`, when non-empty.
 4. Otherwise `C:\Program Files\Bookmarker\.bookmarker.json`.
 
-The default sits next to the executable rather than in `%USERPROFILE%` so the path is identical
-whether the app runs interactively or as a Windows Service. A service runs under `SYSTEM` or
-`LOCAL SERVICE`, whose home directory is not the developer's, so a profile-relative path would
-resolve somewhere invisible.
+The default sits next to the executable rather than in `%USERPROFILE%`, so it is the same wherever
+the app is started from and whichever account runs it.
 
 ## Local settings
 
@@ -63,8 +61,7 @@ several files; each renders as its own section within that tab.
 
 An entry that is not rooted is resolved against **the directory that contains the root config file
 that is actually loaded** — the file `BookmarkerConfigPath` points to, or the default location
-when it is not set. It is never resolved against the working directory or the install folder: a
-Windows Service runs as `LocalSystem` with a working directory that means nothing to the user.
+when it is not set. It is never resolved against the working directory or the install folder.
 
 ```json
 {
@@ -137,4 +134,5 @@ on subsequent starts. Users edit them freely.
 ## Port
 
 The listening port comes from the standard ASP.NET Core `Urls` setting in `appsettings.json`.
-Binding to all interfaces (`http://*:5069`) is required when running as a Windows Service.
+The default, `http://*:5069`, binds to all interfaces. The tray icon opens `localhost` on the same
+port whichever address is bound (see [the tray icon](tray-icon.md)).
